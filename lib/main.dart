@@ -7,7 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:whisper_local/src/rust/api.dart';
 import 'package:whisper_local/src/rust/frb_generated.dart';
-import 'package:macos_floating_panel/floating_panel.dart';
+import 'package:whisper_local/floating_panel/floating_panel.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
 
 Future<void> main() async {
@@ -97,6 +97,17 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _initApp() async {
+    // Setup Floating Panel Handler
+    FloatingPanel.instance.setTranscriptionHandler((path) async {
+      print("Received transcription request for: $path");
+      try {
+        final result = await transcribeAudio(audioPath: path);
+        return result;
+      } catch (e) {
+        return "Error: $e";
+      }
+    });
+
     // Initialize Model
     try {
       setState(() => _status = "Initializing Model...");

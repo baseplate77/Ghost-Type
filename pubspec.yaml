@@ -38,8 +38,6 @@ dependencies:
   permission_handler: ^11.0.0
   path_provider: ^2.1.1
   record: ^6.1.2
-  macos_floating_panel:
-    path: packages/macos_floating_panel
 
 
   rust_onnx:
