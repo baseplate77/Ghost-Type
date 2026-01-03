@@ -90,4 +90,40 @@ class FloatingPanel {
     );
     return result ?? false;
   }
+
+  /// Checks if the application has accessibility permissions.
+  ///
+  /// Returns true if permissions are granted.
+  Future<bool> checkAccessibilityPermissions() async {
+    final bool? result = await _channel.invokeMethod<bool>(
+      'checkAccessibilityPermissions',
+    );
+    return result ?? false;
+  }
+
+  /// Requests accessibility permissions.
+  ///
+  /// Returns true if permissions are granted (or already were).
+  Future<bool> requestAccessibilityPermissions() async {
+    final bool? result = await _channel.invokeMethod<bool>(
+      'requestAccessibilityPermissions',
+    );
+    return result ?? false;
+  }
+
+  /// Stops the recording (and triggers transcription).
+  ///
+  /// Returns true if successful.
+  Future<bool> stopRecording() async {
+    final bool? result = await _channel.invokeMethod<bool>('stopRecording');
+    return result ?? false;
+  }
+
+  /// Cancels the recording (discards audio and closes panel).
+  ///
+  /// Returns true if successful.
+  Future<bool> cancelRecording() async {
+    final bool? result = await _channel.invokeMethod<bool>('cancelRecording');
+    return result ?? false;
+  }
 }

@@ -43,6 +43,8 @@ dependencies:
   rust_onnx:
     path: rust_builder
   hotkey_manager: ^0.2.3
+  tray_manager: ^0.2.0
+  window_manager: ^0.4.0
 
 dev_dependencies:
   flutter_test:
@@ -72,6 +74,7 @@ flutter:
   assets:
     - assets/moonshine-merge-onnx/
     - assets/moonshine-merge-onnx/onnx/
+    - assets/parakeet-tdt-0.6b-v2/
     - assets/images/
 
 

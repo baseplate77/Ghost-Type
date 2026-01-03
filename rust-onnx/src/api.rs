@@ -1,26 +1,28 @@
 use anyhow::Result;
-use crate::whisper::Whisper;
+use crate::parakeet::asr::ParakeetASR;
 use std::sync::Mutex;
 use flutter_rust_bridge::frb;
 use once_cell::sync::Lazy;
 
-// Global instance of the Whisper model
-static WHISPER: Lazy<Mutex<Option<Whisper>>> = Lazy::new(|| Mutex::new(None));
+// Global instance of the Parakeet model
+static PARAKEET: Lazy<Mutex<Option<ParakeetASR>>> = Lazy::new(|| Mutex::new(None));
 
 #[frb(sync)]
 pub fn init_model(model_dir: String) -> Result<()> {
-    let mut whisper = WHISPER.lock().unwrap();
-    if whisper.is_none() {
-        let new_whisper = Whisper::new(&model_dir)?;
-        *whisper = Some(new_whisper);
-        println!("Model initialized from {}", model_dir);
+    let mut parakeet = PARAKEET.lock().unwrap();
+    if parakeet.is_none() {
+        // is_quantized = true (defaulting for now, adjust based on platform or pass as arg if needed)
+        // has_cuda = false (defaulting for now)
+        let new_parakeet = ParakeetASR::new(&model_dir, true, false)?;
+        *parakeet = Some(new_parakeet);
+        println!("Parakeet Model initialized from {}", model_dir);
     }
     Ok(())
 }
 
 pub fn transcribe_audio(audio_path: String) -> Result<String> {
-    let mut whisper_guard = WHISPER.lock().unwrap();
-    if let Some(whisper) = whisper_guard.as_mut() {
+    let mut parakeet_guard = PARAKEET.lock().unwrap();
+    if let Some(parakeet) = parakeet_guard.as_mut() {
         println!("Opening audio file at: {}", audio_path);
         let mut reader = hound::WavReader::open(&audio_path).map_err(|e| anyhow::anyhow!("Failed to open WAV at {}: {}", audio_path, e))?;
         
@@ -32,10 +34,9 @@ pub fn transcribe_audio(audio_path: String) -> Result<String> {
              return Err(anyhow::anyhow!("Expected 16000Hz audio, got {}. Please ensure recording is at 16kHz.", spec.sample_rate));
         }
 
-        // Convert i16 samples to f32 directly (keeping the large values, e.g. 5000.0)
-        // This matches the "do_normalize: false" expectation.
+        // Convert i16 samples to f32 normalized (-1.0 to 1.0)
         let samples: Vec<f32> = reader.samples::<i16>()
-            .map(|s| s.map(|x| x as f32))
+            .map(|s| s.map(|x| x as f32 / 32768.0))
             .collect::<std::result::Result<Vec<f32>, _>>()
             .map_err(|e| anyhow::anyhow!("Failed to decode samples: {}", e))?;
 
@@ -43,13 +44,11 @@ pub fn transcribe_audio(audio_path: String) -> Result<String> {
         let max_val = samples.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
         println!("Input Audio Stats (Parsed in Rust): Min={}, Max={}, Len={}", min_val, max_val, samples.len());
 
-        let audio_len = samples.len();
-        let audio_array = ndarray::Array2::from_shape_vec((1, audio_len), samples)?;
-        
-        let result = whisper.infer(audio_array)?;
+        let result = parakeet.infer_buffer(&samples)?;
 
-        println!("Result : {:?}",result);
-        Ok(result)
+        let text = result.to_text();
+        println!("Result : {:?}", text);
+        Ok(text)
     } else {
         Err(anyhow::anyhow!("Model not initialized. Call init_model first."))
     }

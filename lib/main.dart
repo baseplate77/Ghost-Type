@@ -9,6 +9,8 @@ import 'package:whisper_local/src/rust/api.dart';
 import 'package:whisper_local/src/rust/frb_generated.dart';
 import 'package:whisper_local/floating_panel/floating_panel.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
+import 'package:tray_manager/tray_manager.dart';
+import 'package:window_manager/window_manager.dart';
 
 Future<void> main() async {
   runZonedGuarded(
@@ -18,6 +20,26 @@ Future<void> main() async {
 
       // Must add this line.
       await hotKeyManager.unregisterAll();
+      await windowManager.ensureInitialized();
+      await trayManager.setIcon(
+        'assets/images/app_icon.png',
+      ); // Ensure this asset exists
+
+      WindowOptions windowOptions = const WindowOptions(
+        size: Size(800, 600),
+        center: true,
+        backgroundColor: Colors.transparent,
+        skipTaskbar: false,
+        titleBarStyle: TitleBarStyle.normal,
+      );
+
+      await windowManager.waitUntilReadyToShow(windowOptions, () async {
+        await windowManager.show();
+        await windowManager.focus();
+        await windowManager.setPreventClose(
+          true,
+        ); // Prevent app from closing on 'x'
+      });
 
       print("Initializing RustLib...");
       await RustLib.init();
@@ -39,7 +61,7 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with TrayListener, WindowListener {
   final _record = AudioRecorder();
   bool _isRecording = false;
   String _transcription = "Press Record to start...";
@@ -49,9 +71,64 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
+    trayManager.addListener(this);
+    windowManager.addListener(this);
+    _initTray();
     _initApp();
     _checkPanelVisibility();
     _setupHotKey();
+  }
+
+  @override
+  void dispose() {
+    trayManager.removeListener(this);
+    windowManager.removeListener(this);
+    _record.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initTray() async {
+    await trayManager.setIcon(
+      Platform.isWindows
+          ? 'assets/images/app_icon.ico'
+          : 'assets/images/app_icon.png',
+    );
+    Menu menu = Menu(
+      items: [
+        MenuItem(key: 'show_window', label: 'Open'),
+        MenuItem.separator(),
+        MenuItem(key: 'exit_app', label: 'Quit'),
+      ],
+    );
+    await trayManager.setContextMenu(menu);
+  }
+
+  @override
+  void onTrayIconMouseDown() {
+    windowManager.show();
+  }
+
+  @override
+  void onTrayIconRightMouseDown() {
+    trayManager.popUpContextMenu();
+  }
+
+  @override
+  void onTrayMenuItemClick(MenuItem menuItem) {
+    if (menuItem.key == 'show_window') {
+      windowManager.show();
+    } else if (menuItem.key == 'exit_app') {
+      windowManager.destroy(); // Properly close the window
+      exit(0); // Kill the process
+    }
+  }
+
+  @override
+  void onWindowClose() async {
+    bool _isPreventClose = await windowManager.isPreventClose();
+    if (_isPreventClose) {
+      windowManager.hide(); // Hide instead of closing
+    }
   }
 
   void _setupHotKey() async {
@@ -66,6 +143,7 @@ class _MyAppState extends State<MyApp> {
         print('onKeyDown+${hotKey.toJson()}');
         _togglePanel();
       },
+      // Using keyDownHandler for responsiveness
     );
   }
 
@@ -82,15 +160,19 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _hidePanel() async {
-    // Note: The example used hide(), but the package might support close() or hide().
-    // Assuming hide() based on user example.
     await FloatingPanel.instance.hide();
     _checkPanelVisibility();
   }
 
   Future<void> _togglePanel() async {
-    if (_isPanelVisible) {
-      await _hidePanel();
+    // Check actual native visibility to ensure state is in sync
+    final bool isVisible = await FloatingPanel.instance.isVisible();
+    setState(() {
+      _isPanelVisible = isVisible;
+    });
+
+    if (isVisible) {
+      await FloatingPanel.instance.stopRecording();
     } else {
       await _showPanel();
     }
@@ -125,42 +207,30 @@ class _MyAppState extends State<MyApp> {
 
   Future<String> _copyAssets() async {
     final appDocDir = await getApplicationDocumentsDirectory();
-    final modelRootDir = Directory('${appDocDir.path}/moonshine-merge-onnx');
+    final modelRootDir = Directory('${appDocDir.path}/parakeet-tdt-0.6b-v2');
 
     // Create directories
     if (!await modelRootDir.exists()) {
       await modelRootDir.create(recursive: true);
     }
-    final onnxDir = Directory('${modelRootDir.path}/onnx');
-    if (!await onnxDir.exists()) {
-      await onnxDir.create(recursive: true);
+
+    // Copy Parakeet Files
+    final files = [
+      'decoder.int8.onnx',
+      'encoder.int8.onnx',
+      'joint.enc.int8.onnx',
+      'joint.joint_net.int8.onnx',
+      'joint.pred.int8.onnx',
+      'nemo128.onnx',
+      'tokens.txt',
+    ];
+
+    for (var file in files) {
+      await _copyAssetFile(
+        'assets/parakeet-tdt-0.6b-v2/$file',
+        '${modelRootDir.path}/$file',
+      );
     }
-
-    // Copy Files
-    // Subdirectory files
-    await _copyAssetFile(
-      'assets/moonshine-merge-onnx/onnx/encoder_model.onnx',
-      '${onnxDir.path}/encoder_model.onnx',
-    );
-    await _copyAssetFile(
-      'assets/moonshine-merge-onnx/onnx/decoder_model_merged.onnx',
-      '${onnxDir.path}/decoder_model_merged.onnx',
-    );
-
-    // Root model files
-    await _copyAssetFile(
-      'assets/moonshine-merge-onnx/tokenizer.json',
-      '${modelRootDir.path}/tokenizer.json',
-    );
-    await _copyAssetFile(
-      'assets/moonshine-merge-onnx/preprocessor_config.json',
-      '${modelRootDir.path}/preprocessor_config.json',
-    );
-    // Config might be optional but good to have if present
-    await _copyAssetFile(
-      'assets/moonshine-merge-onnx/config.json',
-      '${modelRootDir.path}/config.json',
-    );
 
     return modelRootDir.path;
   }
@@ -178,12 +248,6 @@ class _MyAppState extends State<MyApp> {
     } catch (e) {
       print("Error copying $assetPath: $e");
     }
-  }
-
-  @override
-  void dispose() {
-    _record.dispose();
-    super.dispose();
   }
 
   // --- Audio Logic ---
@@ -256,9 +320,10 @@ class _MyAppState extends State<MyApp> {
       theme: ThemeData.light(),
       home: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): () {
-            // windowManager.hide(); // Disabled
-            print("Escape pressed");
+          const SingleActivator(LogicalKeyboardKey.escape): () async {
+            print("Escape pressed - Cancelling");
+            await FloatingPanel.instance.cancelRecording();
+            // Force hide panel if visible on native side, potentially via _hidePanel()
           },
         },
         child: Focus(
@@ -284,11 +349,8 @@ class _MyAppState extends State<MyApp> {
                       IconButton(
                         icon: const Icon(CupertinoIcons.xmark),
                         onPressed: () {
-                          // windowManager.hide(); // Disabled
-                          print("Close button pressed (logic disabled)");
-                          exit(
-                            0,
-                          ); // Optional: Quit app since hiding is not available
+                          // Hide instead of quit when close button is pressed
+                          windowManager.hide();
                         },
                       ),
                     ],
@@ -369,6 +431,36 @@ class _MyAppState extends State<MyApp> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
+                // Permission Button
+                FutureBuilder<bool>(
+                  future: FloatingPanel.instance
+                      .checkAccessibilityPermissions(),
+                  builder: (context, snapshot) {
+                    if (snapshot.hasData && snapshot.data == false) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: ElevatedButton.icon(
+                          icon: const Icon(
+                            Icons.lock_open,
+                            color: Colors.white,
+                          ),
+                          label: const Text("Grant Accessibility Permission"),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.orange,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () async {
+                            await FloatingPanel.instance
+                                .requestAccessibilityPermissions();
+                            setState(() {}); // Rebuild to check again
+                          },
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                ),
               ],
             ),
           ),
