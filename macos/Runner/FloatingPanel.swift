@@ -85,6 +85,14 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         isReleasedWhenClosed = false
     }
     
+    override var canBecomeKey: Bool {
+        return true
+    }
+    
+    override var canBecomeMain: Bool {
+        return true
+    }
+    
     private func setupContentView(size: NSSize) {
         let view = NSView(frame: NSRect(origin: .zero, size: size))
         self.contentView = view
@@ -185,7 +193,7 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         transcriptScrollView = NSTextView.scrollableTextView()
         transcriptScrollView.drawsBackground = false
         transcriptTextView = (transcriptScrollView.documentView as! NSTextView)
-        transcriptTextView.isEditable = false
+        transcriptTextView.isEditable = true
         transcriptTextView.isSelectable = true
         transcriptTextView.font = NSFont.systemFont(ofSize: 14)
         transcriptTextView.textColor = NSColor.labelColor
@@ -390,6 +398,20 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         } else {
             self.close()
         }
+    }
+    
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Cmd + C
+        if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "c" {
+            // Only perform if we are not recording (i.e. showing transcript)
+            // But usually Cmd+C works anytime. For this specific flow, let's copy whatever is in transcriptTextView if visible.
+            
+            if !transcriptStackView.isHidden {
+                onCopyPressed()
+                return true
+            }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
 

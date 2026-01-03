@@ -111,6 +111,11 @@ class FloatingPanel {
     return result ?? false;
   }
 
+  /// Updates the transcript text in the floating panel.
+  Future<void> updateTranscript(String text) async {
+    await _channel.invokeMethod('updateTranscript', {'text': text});
+  }
+
   /// Stops the recording (and triggers transcription).
   ///
   /// Returns true if successful.

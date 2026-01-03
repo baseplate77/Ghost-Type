@@ -3,12 +3,12 @@ import FlutterMacOS
 
 public class FloatingPanelPlugin: NSObject, FlutterPlugin {
   private var floatingPanel: FloatingPanel?
-  private var flutterEngine: FlutterEngine?
-  private var flutterViewController: FlutterViewController?
+  private var channel: FlutterMethodChannel?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "macos_floating_panel", binaryMessenger: registrar.messenger)
     let instance = FloatingPanelPlugin()
+    instance.channel = channel
     registrar.addMethodCallDelegate(instance, channel: channel)
   }
 
@@ -24,6 +24,13 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
       setSize(arguments: call.arguments, result: result)
     case "setPosition":
       setPosition(arguments: call.arguments, result: result)
+    case "updateTranscript":
+      if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
+         floatingPanel?.updateTranscript(text: text)
+         result(true)
+      } else {
+         result(FlutterError(code: "INVALID_ARGUMENTS", message: "Text required", details: nil))
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -44,32 +51,22 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
     if floatingPanel == nil {
       floatingPanel = FloatingPanel(size: size)
       
-      // Initialize Flutter Engine for the panel
-      let project = FlutterDartProject(precompiledDartBundle: nil)
-      let engine = FlutterEngine(name: "floating_panel_engine", project: project)
-      
-      // Register (all) plugins for the new engine
-      // This uses reflection to find GeneratedPluginRegistrant
-      if let registrant = NSClassFromString("GeneratedPluginRegistrant") as? NSObject.Type {
-          // The signature is usually + (void)registerWithRegistry:(NSObject<FlutterPluginRegistry>*)registry
-          let selector = NSSelectorFromString("registerWithRegistry:")
-          if registrant.responds(to: selector) {
-              registrant.perform(selector, with: engine)
+      // Wire up the recording finished callback
+      floatingPanel?.onRecordingFinished = { [weak self] path in
+          // Call Dart to transcribe
+          // Note: "transcribe" method must be handled in Dart to return the text
+          self?.channel?.invokeMethod("transcribe", arguments: path) { transcriptionResult in
+              if let text = transcriptionResult as? String {
+                  self?.floatingPanel?.updateTranscript(text: text)
+              }
           }
       }
-
-      engine.run(withEntrypoint: "panelMain")
-      self.flutterEngine = engine
-      
-      let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
-      controller.backgroundColor = .clear // Transparent background
-      self.flutterViewController = controller
-      
-      // Set the content view
-      floatingPanel?.contentView = controller.view
     } else {
       floatingPanel?.updateSize(size)
     }
+
+    // Ensure we start fresh or in correct state
+    floatingPanel?.startRecording()
 
     // Update position if provided
     if let args = arguments as? [String: Any] {
