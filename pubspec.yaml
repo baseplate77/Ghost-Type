@@ -45,6 +45,9 @@ dependencies:
   hotkey_manager: ^0.2.3
   tray_manager: ^0.2.0
   window_manager: ^0.4.0
+  shared_preferences: ^2.5.4
+  launch_at_startup: ^0.5.1
+  package_info_plus: ^9.0.0
 
 dev_dependencies:
   flutter_test:
@@ -56,8 +59,14 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: "^0.14.4"
   integration_test:
     sdk: flutter
+
+flutter_launcher_icons:
+  macos:
+    generate: true
+    image_path: "assets/images/app_logo.png"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

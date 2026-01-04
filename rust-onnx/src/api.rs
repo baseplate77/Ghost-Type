@@ -20,6 +20,16 @@ pub fn init_model(model_dir: String) -> Result<()> {
     Ok(())
 }
 
+#[frb(sync)]
+pub fn release_model() -> Result<()> {
+    let mut parakeet = PARAKEET.lock().unwrap();
+    if parakeet.is_some() {
+        *parakeet = None;
+        println!("Parakeet Model released from memory");
+    }
+    Ok(())
+}
+
 pub fn transcribe_audio(audio_path: String) -> Result<String> {
     let mut parakeet_guard = PARAKEET.lock().unwrap();
     if let Some(parakeet) = parakeet_guard.as_mut() {

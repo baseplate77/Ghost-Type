@@ -10,6 +10,7 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     
     // UI Elements
     private let containerView = NSView()
+    private let visualEffectView = NSVisualEffectView()
     private let rootStackView = NSStackView() // Master vertical stack
     
     // Mode 1: Recording UI
@@ -17,29 +18,30 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     private let recIndicator: NSView = {
         let view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.red.cgColor
-        view.layer?.cornerRadius = 6
+        view.layer?.backgroundColor = NSColor.systemRed.cgColor
+        view.layer?.cornerRadius = 4
         view.translatesAutoresizingMaskIntoConstraints = false
         return view
     }()
     
     private let recLabel: NSTextField = {
         let label = NSTextField(labelWithString: "REC")
-        label.font = NSFont.boldSystemFont(ofSize: 13)
-        label.textColor = NSColor.labelColor
+        label.font = NSFont.systemFont(ofSize: 11, weight: .bold)
+        label.textColor = NSColor.secondaryLabelColor
         return label
     }()
     
     private let timerLabel: NSTextField = {
         let label = NSTextField(labelWithString: "00:00")
-        label.font = NSFont.monospacedDigitSystemFont(ofSize: 24, weight: .semibold)
+        // Monospaced for stable width, slightly smaller than before
+        label.font = NSFont.monospacedDigitSystemFont(ofSize: 20, weight: .medium)
         label.textColor = NSColor.labelColor
         label.alignment = .center
         return label
     }()
     
-    private let stopButton = FloatingPanelButton(title: "Stop recording", icon: nil)
-    private let cancelButton = FloatingPanelButton(title: "Cancel", icon: nil)
+    private let stopButton = FloatingPanelButton(title: "Stop", iconName: "stop.fill", isPrimary: true)
+    private let cancelButton = FloatingPanelButton(title: "Cancel", iconName: "xmark", isPrimary: false)
     
     // Mode 2: Transcript UI
     private let transcriptStackView = NSStackView()
@@ -47,8 +49,8 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     private var transcriptTextView: NSTextView!
     
     private let transcriptActionStack = NSStackView()
-    private let copyButton = FloatingPanelButton(title: "Copy", icon: nil)
-    private let restartButton = FloatingPanelButton(title: "Record", icon: nil)
+    private let copyButton = FloatingPanelButton(title: "Copy", iconName: "doc.on.doc", isPrimary: true)
+    private let restartButton = FloatingPanelButton(title: "New", iconName: "arrow.counterclockwise", isPrimary: false)
     
     // Logic
     private var audioRecorder: AVAudioRecorder?
@@ -56,10 +58,17 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     private var recordingStartTime: Date?
     var onRecordingFinished: ((String) -> Void)?
     
+    // Store replacements: Each dict has "original" and "replacement"
+    private var replacements: [[String: String]] = []
+    
+    var isRecording: Bool {
+        return audioRecorder?.isRecording ?? false
+    }
+    
     init(size: NSSize) {
         super.init(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.borderless, .nonactivatingPanel], // Removed .titled to remove border
+            styleMask: [.borderless, .nonactivatingPanel], 
             backing: .buffered,
             defer: false
         )
@@ -67,6 +76,10 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         setupWindow()
         setupContentView(size: size)
         setupUI()
+    }
+    
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
     
     private func setupWindow() {
@@ -90,9 +103,14 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     }
     
     override var canBecomeMain: Bool {
-        return true
+        return false
     }
     
+    public func setReplacements(_ newReplacements: [[String: String]]) {
+        self.replacements = newReplacements
+        print("Updated replacements in Swift: \(newReplacements.count)")
+    }
+
     private func setupContentView(size: NSSize) {
         let view = NSView(frame: NSRect(origin: .zero, size: size))
         self.contentView = view
@@ -114,15 +132,27 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     private func setupUI() {
         guard let contentView = self.contentView else { return }
         
-        // 1. Container Card
+        // 1. Container & Glass Effect
         containerView.translatesAutoresizingMaskIntoConstraints = false
         containerView.wantsLayer = true
-        containerView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        containerView.layer?.cornerRadius = 24
-        containerView.layer?.shadowColor = NSColor.black.cgColor
-        containerView.layer?.shadowOpacity = 0.2
-        containerView.layer?.shadowOffset = CGSize(width: 0, height: -2)
-        containerView.layer?.shadowRadius = 10
+        containerView.layer?.cornerRadius = 16
+        containerView.layer?.masksToBounds = true
+        containerView.layer?.borderWidth = 1.0
+        containerView.layer?.borderColor = NSColor.separatorColor.cgColor
+        
+        // Visual Effect View (Blur/Glass)
+        visualEffectView.translatesAutoresizingMaskIntoConstraints = false
+        visualEffectView.material = .popover // Adaptive, modern material
+        visualEffectView.blendingMode = .behindWindow
+        visualEffectView.state = .active
+        
+        containerView.addSubview(visualEffectView)
+        NSLayoutConstraint.activate([
+            visualEffectView.topAnchor.constraint(equalTo: containerView.topAnchor),
+            visualEffectView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor),
+            visualEffectView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor),
+            visualEffectView.bottomAnchor.constraint(equalTo: containerView.bottomAnchor)
+        ])
         
         contentView.addSubview(containerView)
         NSLayoutConstraint.activate([
@@ -151,43 +181,44 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         recordingStackView.alignment = .centerY
         recordingStackView.distribution = .fillProportionally
         recordingStackView.spacing = 16
-        // Padding: Top 8, Left 20, Bottom 8, Right 20
-        recordingStackView.edgeInsets = NSEdgeInsets(top: 8, left: 20, bottom: 8, right: 20)
+        // Slimmer horizontal padding
+        recordingStackView.edgeInsets = NSEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
         
-        // Left
+        // Left: Indicator + Label
         let leftStack = NSStackView()
         leftStack.orientation = .horizontal
-        leftStack.spacing = 8
-        recIndicator.widthAnchor.constraint(equalToConstant: 12).isActive = true
-        recIndicator.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        leftStack.spacing = 6
+        leftStack.alignment = .centerY
+        
+        recIndicator.widthAnchor.constraint(equalToConstant: 8).isActive = true
+        recIndicator.heightAnchor.constraint(equalToConstant: 8).isActive = true
         leftStack.addArrangedSubview(recIndicator)
         leftStack.addArrangedSubview(recLabel)
         
-        // Right
+        // Right: Buttons
         let rightStack = NSStackView()
         rightStack.orientation = .horizontal
-        rightStack.spacing = 12
+        rightStack.spacing = 8
         stopButton.target = self
         stopButton.action = #selector(onStopPressed)
         cancelButton.target = self
         cancelButton.action = #selector(onCancelPressed)
+        
+        // Fix button width constraints internally in FloatingPanelButton
         rightStack.addArrangedSubview(stopButton)
         rightStack.addArrangedSubview(cancelButton)
         
         // Assemble Recording Stack
         recordingStackView.addArrangedSubview(leftStack)
-        recordingStackView.addArrangedSubview(NSView()) // Spacer
+        recordingStackView.addArrangedSubview(NSView()) // Flexible Spacer
         recordingStackView.addArrangedSubview(timerLabel)
-        recordingStackView.addArrangedSubview(NSView()) // Spacer
+        recordingStackView.addArrangedSubview(NSView()) // Flexible Spacer
         recordingStackView.addArrangedSubview(rightStack)
-        recordingStackView.setHuggingPriority(.defaultLow, for: .horizontal)
-
         
         // --- SETUP TRANSCRIPT UI ---
         transcriptStackView.orientation = .vertical
         transcriptStackView.alignment = .centerX
-        transcriptStackView.spacing = 12
-        // Padding: Top 16, Left 16, Bottom 16, Right 16
+        transcriptStackView.spacing = 10
         transcriptStackView.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         
         transcriptScrollView = NSTextView.scrollableTextView()
@@ -201,7 +232,7 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         
         // Actions
         transcriptActionStack.orientation = .horizontal
-        transcriptActionStack.spacing = 10
+        transcriptActionStack.spacing = 12
         copyButton.target = self
         copyButton.action = #selector(onCopyPressed)
         restartButton.target = self
@@ -217,13 +248,11 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         rootStackView.addArrangedSubview(transcriptStackView)
 
         // Constraints
-        // Force Transcript Stack to fill width of Root Stack
-        // Must be activated AFTER adding to view hierarchy
         transcriptStackView.widthAnchor.constraint(equalTo: rootStackView.widthAnchor).isActive = true
         
         // ScrollView width relative to Stack (taking into account 16px padding on each side = 32)
         transcriptScrollView.widthAnchor.constraint(equalTo: transcriptStackView.widthAnchor, constant: -32).isActive = true
-        transcriptScrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 60).isActive = true
+        transcriptScrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 80).isActive = true
         
         // Ensure Text View tracks width for wrapping
         transcriptTextView.textContainer?.widthTracksTextView = true
@@ -297,6 +326,16 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         resizeForRecording()
         
         DispatchQueue.main.async {
+            // Blinking animation for REC indicator
+            self.recIndicator.layer?.removeAllAnimations()
+            let animation = CABasicAnimation(keyPath: "opacity")
+            animation.fromValue = 1.0
+            animation.toValue = 0.4
+            animation.duration = 0.8
+            animation.autoreverses = true
+            animation.repeatCount = .infinity
+            self.recIndicator.layer?.add(animation, forKey: "pulse")
+            
             self.transcriptTextView.string = ""
         }
         
@@ -325,6 +364,11 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     
     func stopRecording(cancelled: Bool = false) {
         guard let recorder = audioRecorder, recorder.isRecording else { return }
+        
+        // Stop animation
+        DispatchQueue.main.async {
+            self.recIndicator.layer?.removeAllAnimations()
+        }
         
         recorder.stop()
         stopTimer()
@@ -355,7 +399,37 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
             if self.transcriptStackView.isHidden {
                 self.resizeForTranscript()
             }
-            self.transcriptTextView.string = text
+            
+            var finalText = text
+            print("Applying replacements to: '\(text)'")
+            
+            // Apply replacements using Regex for whole word matching
+            for item in self.replacements {
+                if let rawOriginal = item["original"], let rawReplacement = item["replacement"] {
+                    let original = rawOriginal.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let replacement = rawReplacement
+                    
+                    if original.isEmpty { continue }
+                    
+                    do {
+                        let escapedOriginal = NSRegularExpression.escapedPattern(for: original)
+                        let pattern = "\\b\(escapedOriginal)\\b"
+                        let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+                        
+                        let range = NSRange(location: 0, length: finalText.utf16.count)
+                        let newText = regex.stringByReplacingMatches(in: finalText, options: [], range: range, withTemplate: replacement)
+                        
+                        if newText != finalText {
+                            print("Replaced '\(original)' with '\(replacement)'")
+                            finalText = newText
+                        }
+                    } catch {
+                        print("Regex error for replacement \(original): \(error)")
+                    }
+                }
+            }
+            
+            self.transcriptTextView.string = finalText
         }
     }
     
@@ -403,9 +477,6 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // Cmd + C
         if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "c" {
-            // Only perform if we are not recording (i.e. showing transcript)
-            // But usually Cmd+C works anytime. For this specific flow, let's copy whatever is in transcriptTextView if visible.
-            
             if !transcriptStackView.isHidden {
                 onCopyPressed()
                 return true
@@ -419,29 +490,59 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
 
 class FloatingPanelButton: NSButton {
     
-    init(title: String, icon: NSImage?) {
+    init(title: String, iconName: String?, isPrimary: Bool) {
         super.init(frame: .zero)
-        self.title = title 
+        self.title = "" // Using attributed title or just title below
         self.translatesAutoresizingMaskIntoConstraints = false
         self.bezelStyle = .inline
         self.isBordered = false 
         self.wantsLayer = true
-        self.layer?.backgroundColor = NSColor(white: 0.95, alpha: 1.0).cgColor 
-        self.layer?.cornerRadius = 8
-        self.contentTintColor = NSColor.black
+        self.layer?.cornerRadius = 6
         
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-            .foregroundColor: NSColor.black
-        ]
-        self.attributedTitle = NSAttributedString(string: title, attributes: attrs)
+        let color: NSColor = isPrimary ? .controlAccentColor : .secondaryLabelColor.withAlphaComponent(0.1)
+        self.layer?.backgroundColor = isPrimary ? color.withAlphaComponent(0.1).cgColor : color.cgColor
         
-        self.heightAnchor.constraint(equalToConstant: 32).isActive = true
-        let widthConstraint = self.widthAnchor.constraint(greaterThanOrEqualToConstant: 60)
+        let tintColor: NSColor = isPrimary ? .controlAccentColor : .labelColor
+        self.contentTintColor = tintColor
+        
+        // Create Content Stack
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 6
+        stack.alignment = .centerY
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        // stack.isUserInteractionEnabled = false // Removed: Not available in AppKit. NSStackView passes clicks by default if not handling them.
+        
+        if let iconName = iconName {
+            // Try SF Symbol
+            if let image = NSImage(systemSymbolName: iconName, accessibilityDescription: nil) {
+                let imageView = NSImageView(image: image)
+                imageView.contentTintColor = tintColor
+                stack.addArrangedSubview(imageView)
+                
+                imageView.heightAnchor.constraint(equalToConstant: 12).isActive = true
+                imageView.widthAnchor.constraint(equalToConstant: 12).isActive = true
+            }
+        }
+        
+        let label = NSTextField(labelWithString: title)
+        label.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        label.textColor = tintColor
+        stack.addArrangedSubview(label)
+        
+        self.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: self.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: self.centerYAnchor)
+        ])
+        
+        self.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let widthConstraint = self.widthAnchor.constraint(greaterThanOrEqualToConstant: 50)
         widthConstraint.priority = .defaultHigh
         widthConstraint.isActive = true
+        
+        // Add slightly more padding
+        self.widthAnchor.constraint(greaterThanOrEqualTo: stack.widthAnchor, constant: 16).isActive = true
     }
     
     required init?(coder: NSCoder) {

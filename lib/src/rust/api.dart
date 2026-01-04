@@ -9,5 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 void initModel({required String modelDir}) =>
     RustLib.instance.api.crateApiInitModel(modelDir: modelDir);
 
+void releaseModel() => RustLib.instance.api.crateApiReleaseModel();
+
 Future<String> transcribeAudio({required String audioPath}) =>
     RustLib.instance.api.crateApiTranscribeAudio(audioPath: audioPath);

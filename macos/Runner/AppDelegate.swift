@@ -119,7 +119,11 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   private func hidePanel(result: @escaping FlutterResult) {
-    floatingPanel?.orderOut(nil)
+    if floatingPanel?.isRecording == true {
+        floatingPanel?.stopRecording(cancelled: false)
+    } else {
+        floatingPanel?.orderOut(nil)
+    }
     result(true)
   }
 

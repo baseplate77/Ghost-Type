@@ -4,6 +4,7 @@ import FlutterMacOS
 public class FloatingPanelPlugin: NSObject, FlutterPlugin {
   private var floatingPanel: FloatingPanel?
   private var channel: FlutterMethodChannel?
+  private var pendingReplacements: [[String: String]] = []
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "macos_floating_panel", binaryMessenger: registrar.messenger)
@@ -31,6 +32,15 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
       } else {
          result(FlutterError(code: "INVALID_ARGUMENTS", message: "Text required", details: nil))
       }
+    case "setReplacements":
+        if let args = call.arguments as? [String: Any],
+           let replacements = args["replacements"] as? [[String: String]] {
+            self.pendingReplacements = replacements
+            floatingPanel?.setReplacements(replacements)
+            result(true)
+        } else {
+            result(FlutterError(code: "INVALID_ARGUMENTS", message: "Invalid replacements argument", details: nil))
+        }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -50,6 +60,7 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
     // Create panel if it doesn't exist
     if floatingPanel == nil {
       floatingPanel = FloatingPanel(size: size)
+      floatingPanel?.setReplacements(pendingReplacements)
       
       // Wire up the recording finished callback
       floatingPanel?.onRecordingFinished = { [weak self] path in
