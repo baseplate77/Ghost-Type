@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -107,7 +106,7 @@ class _MyAppState extends State<MyApp> with TrayListener, WindowListener {
 
   @override
   void onTrayIconMouseDown() {
-    windowManager.show();
+    trayManager.popUpContextMenu();
   }
 
   @override
@@ -272,12 +271,16 @@ class _MyAppState extends State<MyApp> with TrayListener, WindowListener {
 
   Future<void> _copyAssetFile(String assetPath, String targetPath) async {
     try {
+      final file = File(targetPath);
+      if (await file.exists()) {
+        print("File already exists at $targetPath, skipping copy.");
+        return;
+      }
       final data = await rootBundle.load(assetPath);
       final bytes = data.buffer.asUint8List(
         data.offsetInBytes,
         data.lengthInBytes,
       );
-      final file = File(targetPath);
       await file.writeAsBytes(bytes);
       print("Copied $assetPath to $targetPath");
     } catch (e) {

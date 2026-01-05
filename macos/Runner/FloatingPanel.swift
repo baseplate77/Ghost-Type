@@ -323,6 +323,12 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     // MARK: - Recording Logic
     
     func startRecording() {
+        // Ensure previous resources are cleaned up to prevent leaks
+        if audioRecorder?.isRecording == true {
+            audioRecorder?.stop()
+        }
+        stopTimer()
+        
         resizeForRecording()
         
         DispatchQueue.main.async {
@@ -436,9 +442,14 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     // MARK: - Timer Logic
     
     private func startTimer() {
+        stopTimer()
         recordingStartTime = Date()
         timerLabel.stringValue = "00:00"
-        recordingTimer = Timer.scheduledTimer(timeInterval: 1.0, target: self, selector: #selector(updateTimer), userInfo: nil, repeats: true)
+        
+        // Use block-based timer with [weak self] to prevent retain cycles
+        recordingTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.updateTimer()
+        }
     }
     
     private func stopTimer() {
@@ -447,7 +458,7 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         timerLabel.stringValue = "00:00"
     }
     
-    @objc private func updateTimer() {
+    private func updateTimer() {
         guard let startTime = recordingStartTime else { return }
         let duration = Date().timeIntervalSince(startTime)
         let minutes = Int(duration) / 60

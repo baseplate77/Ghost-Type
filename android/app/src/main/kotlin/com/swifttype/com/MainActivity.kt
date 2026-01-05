@@ -1,4 +1,4 @@
-package com.example.whisper_local
+package com.swifttype.com
 
 import io.flutter.embedding.android.FlutterActivity
 
