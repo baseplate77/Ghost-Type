@@ -325,6 +325,7 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
     func startRecording() {
         // Ensure previous resources are cleaned up to prevent leaks
         if audioRecorder?.isRecording == true {
+            audioRecorder?.delegate = nil // Prevent callback from firing for discarded recording
             audioRecorder?.stop()
         }
         stopTimer()
