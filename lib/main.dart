@@ -225,12 +225,32 @@ class _MyAppState extends State<MyApp> with TrayListener, WindowListener {
         print("Releasing model...");
         releaseModel();
 
+        // D. Clean up Audio File
+        final file = File(path);
+        if (await file.exists()) {
+          try {
+            await file.delete();
+            print("Deleted temporary audio file: $path");
+          } catch (e) {
+            print("Failed to delete audio file: $e");
+          }
+        }
+
         return result;
       } catch (e) {
         // Ensure model is released even on error
         try {
           releaseModel();
         } catch (_) {}
+
+        // Clean up file on error too
+        try {
+          final file = File(path);
+          if (await file.exists()) {
+            await file.delete();
+          }
+        } catch (_) {}
+
         return "Error: $e";
       }
     });

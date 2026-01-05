@@ -41,6 +41,9 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
         } else {
             result(FlutterError(code: "INVALID_ARGUMENTS", message: "Invalid replacements argument", details: nil))
         }
+    case "cancelRecording":
+        floatingPanel?.cancelOperation(nil)
+        result(true)
     default:
       result(FlutterMethodNotImplemented)
     }

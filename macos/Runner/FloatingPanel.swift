@@ -6,7 +6,7 @@
 import AppKit
 import AVFoundation
 
-class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
+class FloatingPanel: NSPanel, AVAudioRecorderDelegate, NSTextViewDelegate {
     
     // UI Elements
     private let containerView = NSView()
@@ -229,6 +229,7 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
         transcriptTextView.font = NSFont.systemFont(ofSize: 14)
         transcriptTextView.textColor = NSColor.labelColor
         transcriptTextView.drawsBackground = false
+        transcriptTextView.delegate = self // Set delegate
         
         // Actions
         transcriptActionStack.orientation = .horizontal
@@ -494,7 +495,24 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate {
                 return true
             }
         }
+        
+        // Escape (KeyCode 53)
+        if event.keyCode == 53 {
+            cancelOperation(nil)
+            return true
+        }
+        
         return super.performKeyEquivalent(with: event)
+    }
+    
+    // MARK: - NSTextViewDelegate
+    
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(cancelOperation(_:)) {
+            self.cancelOperation(nil)
+            return true
+        }
+        return false
     }
 }
 
