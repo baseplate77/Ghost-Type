@@ -7,6 +7,8 @@ import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:whisper_local/ui/widgets/hotkey_recorder.dart';
 
+import 'package:whisper_local/floating_panel/floating_panel.dart';
+
 class ConfigurationPage extends StatefulWidget {
   final HotKey? currentHotkey;
   final ValueChanged<HotKey> onHotkeyChanged;
@@ -26,13 +28,50 @@ class ConfigurationPage extends StatefulWidget {
   State<ConfigurationPage> createState() => _ConfigurationPageState();
 }
 
-class _ConfigurationPageState extends State<ConfigurationPage> {
+class _ConfigurationPageState extends State<ConfigurationPage>
+    with WidgetsBindingObserver {
   bool _isEnabled = false;
+  bool _isAccessibilityEnabled = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initLaunchAtStartup();
+    _checkAccessibility();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkAccessibility();
+    }
+  }
+
+  Future<void> _checkAccessibility() async {
+    bool granted = await FloatingPanel.instance.checkAccessibilityPermissions();
+    if (mounted) {
+      final old = _isAccessibilityEnabled;
+      setState(() {
+        _isAccessibilityEnabled = granted;
+      });
+      // Optionally notify user if it just got enabled?
+      if (!old && granted) {
+        print("Accessibility permission granted!");
+      }
+    }
+  }
+
+  Future<void> _requestAccessibility() async {
+    // This will open System Settings if not granted
+    await FloatingPanel.instance.requestAccessibilityPermissions();
+    // We can't know when they come back exactly, but the observer will catch the resume.
   }
 
   Future<void> _initLaunchAtStartup() async {
@@ -124,6 +163,33 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           ),
           showHelp: true,
         ),
+
+        // Accessibility Section
+        _buildAppSettingCard(
+          title: "Accessibility Permission",
+          action: _isAccessibilityEnabled
+              ? const Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.check_mark_circled_solid,
+                      color: Colors.green,
+                    ),
+                    SizedBox(width: 6),
+                    Text("Granted", style: TextStyle(color: Colors.green)),
+                  ],
+                )
+              : CupertinoButton(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  color: Colors.blue,
+                  minSize: 0,
+                  onPressed: _requestAccessibility,
+                  child: const Text("Grant", style: TextStyle(fontSize: 14)),
+                ),
+          showHelp: true,
+        ),
       ],
     );
   }
@@ -162,7 +228,7 @@ class _ConfigurationPageState extends State<ConfigurationPage> {
           if (showHelp) ...[
             const SizedBox(width: 12),
             Tooltip(
-              message: "Automatically start app when you log in",
+              message: "Required to insert text into other apps",
               child: Icon(
                 CupertinoIcons.question_circle,
                 size: 16,

@@ -402,40 +402,45 @@ class FloatingPanel: NSPanel, AVAudioRecorderDelegate, NSTextViewDelegate {
         }
     }
     
+    func applyReplacements(to text: String) -> String {
+        var finalText = text
+        
+        // Apply replacements using Regex for whole word matching
+        for item in self.replacements {
+            if let rawOriginal = item["original"], let rawReplacement = item["replacement"] {
+                let original = rawOriginal.trimmingCharacters(in: .whitespacesAndNewlines)
+                let replacement = rawReplacement
+                
+                if original.isEmpty { continue }
+                
+                do {
+                    let escapedOriginal = NSRegularExpression.escapedPattern(for: original)
+                    let pattern = "\\b\(escapedOriginal)\\b"
+                    let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+                    
+                    let range = NSRange(location: 0, length: finalText.utf16.count)
+                    let newText = regex.stringByReplacingMatches(in: finalText, options: [], range: range, withTemplate: replacement)
+                    
+                    if newText != finalText {
+                        print("Replaced '\(original)' with '\(replacement)'")
+                        finalText = newText
+                    }
+                } catch {
+                    print("Regex error for replacement \(original): \(error)")
+                }
+            }
+        }
+        return finalText
+    }
+    
     func updateTranscript(text: String) {
         DispatchQueue.main.async {
             if self.transcriptStackView.isHidden {
                 self.resizeForTranscript()
             }
             
-            var finalText = text
-            print("Applying replacements to: '\(text)'")
-            
-            // Apply replacements using Regex for whole word matching
-            for item in self.replacements {
-                if let rawOriginal = item["original"], let rawReplacement = item["replacement"] {
-                    let original = rawOriginal.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let replacement = rawReplacement
-                    
-                    if original.isEmpty { continue }
-                    
-                    do {
-                        let escapedOriginal = NSRegularExpression.escapedPattern(for: original)
-                        let pattern = "\\b\(escapedOriginal)\\b"
-                        let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
-                        
-                        let range = NSRange(location: 0, length: finalText.utf16.count)
-                        let newText = regex.stringByReplacingMatches(in: finalText, options: [], range: range, withTemplate: replacement)
-                        
-                        if newText != finalText {
-                            print("Replaced '\(original)' with '\(replacement)'")
-                            finalText = newText
-                        }
-                    } catch {
-                        print("Regex error for replacement \(original): \(error)")
-                    }
-                }
-            }
+            let finalText = self.applyReplacements(to: text)
+            print("Applying replacements to: '\(text)' -> '\(finalText)'")
             
             self.transcriptTextView.string = finalText
         }

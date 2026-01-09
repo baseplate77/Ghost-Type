@@ -4,7 +4,7 @@ import FlutterMacOS
 public class FloatingPanelPlugin: NSObject, FlutterPlugin {
   private var floatingPanel: FloatingPanel?
   private var channel: FlutterMethodChannel?
-  private var pendingReplacements: [[String: String]] = []
+  private var lastActiveApp: NSRunningApplication?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "macos_floating_panel", binaryMessenger: registrar.messenger)
@@ -44,12 +44,26 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
     case "cancelRecording":
         floatingPanel?.cancelOperation(nil)
         result(true)
+    case "checkAccessibilityPermissions":
+        result(AXIsProcessTrusted())
+    case "requestAccessibilityPermissions":
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+        result(AXIsProcessTrustedWithOptions(options as CFDictionary))
     default:
       result(FlutterMethodNotImplemented)
     }
   }
 
   private func showPanel(arguments: Any?, result: @escaping FlutterResult) {
+    // 1. Capture the currently active application BEFORE showing the panel
+    if let frontApp = NSWorkspace.shared.frontmostApplication {
+        // Avoid capturing ourselves if we are already frontmost (unlikely with this flow but safe to check)
+        if frontApp.bundleIdentifier != Bundle.main.bundleIdentifier {
+            self.lastActiveApp = frontApp
+            print("Captured last active app: \(frontApp.localizedName ?? "Unknown")")
+        }
+    }
+
     // Default size
     var size = NSSize(width: 300, height: 400)
 
@@ -71,7 +85,8 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
           // Note: "transcribe" method must be handled in Dart to return the text
           self?.channel?.invokeMethod("transcribe", arguments: path) { transcriptionResult in
               if let text = transcriptionResult as? String {
-                  self?.floatingPanel?.updateTranscript(text: text)
+                  // Instead of just updating transcript, we now insert it
+                  self?.handleTranscriptionResult(text)
               }
           }
       }
@@ -89,8 +104,64 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
       }
     }
 
-    floatingPanel?.makeKeyAndOrderFront(nil)
+    // Show panel WITHOUT stealing focus
+    floatingPanel?.orderFront(nil)
     result(true)
+  }
+
+  private func handleTranscriptionResult(_ text: String) {
+      DispatchQueue.main.async {
+          // 1. Update the panel UI locally
+          self.floatingPanel?.updateTranscript(text: text)
+          
+          // 2. Get the replaced text
+          // We must call this on main thread as replacements array might be mutated there, 
+          // and it's a UI helper method now.
+          let replacedText = self.floatingPanel?.applyReplacements(to: text) ?? text
+          
+          // 3. Wait a moment for UI to update (optional) then insert and close
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+              self.insertTextByType(replacedText)
+              self.floatingPanel?.orderOut(nil)
+          }
+      }
+  }
+    
+  private func insertTextByType(_ text: String) {
+      guard let app = lastActiveApp else {
+          print("No last active application to insert text into.")
+          return
+      }
+      
+      print("Activating app: \(app.localizedName ?? "Unknown")")
+      
+      // 1. Activate the previous app
+      app.activate(options: .activateIgnoringOtherApps)
+      
+      // 2. Wait for focus to shift back
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+          // 3. Copy text to clipboard
+          let pasteboard = NSPasteboard.general
+          pasteboard.clearContents()
+          pasteboard.setString(text, forType: .string)
+          
+          // 4. Simulate Cmd+V
+          let source = CGEventSource(stateID: .hidSystemState)
+          
+          let kVK_ANSI_V: CGKeyCode = 0x09
+          let kVK_Command: CGKeyCode = 0x37
+          
+          let keyDown = CGEvent(keyboardEventSource: source, virtualKey: kVK_ANSI_V, keyDown: true)
+          keyDown?.flags = .maskCommand
+          
+          let keyUp = CGEvent(keyboardEventSource: source, virtualKey: kVK_ANSI_V, keyDown: false)
+          keyUp?.flags = .maskCommand
+          
+          keyDown?.post(tap: .cghidEventTap)
+          keyUp?.post(tap: .cghidEventTap)
+          
+          print("Simulated Cmd+V")
+      }
   }
 
   private func hidePanel(result: @escaping FlutterResult) {
@@ -122,3 +193,4 @@ public class FloatingPanelPlugin: NSObject, FlutterPlugin {
     result(true)
   }
 }
+
