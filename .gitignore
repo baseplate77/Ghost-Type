@@ -18,6 +18,12 @@ migrate_working_dir/
 *.iws
 .idea/
 assets/parakeet-tdt-0.6b-v2/
+
+# Large ML model and audio files - do not commit
+**/*.onnx
+**/*.wav
+rust-onnx/parakeet-tdt-0.6b-v2/
+assets/moonshine-merge-onnx/
 # The .vscode folder contains launch configuration and tasks you configure in
 # VS Code which you may wish to be included in version control, so this line
 # is commented out by default.
